@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+*.ipsw
+*.part
+.DS_Store

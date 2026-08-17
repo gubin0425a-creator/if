@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iRescue — 아이폰 잠금 해제 / 복원 도구</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ===== 사이드바 ===== -->
+  <aside id="sidebar">
+    <div class="brand">
+      <img src="/logo.png" alt="logo">
+      <div>
+        <div class="brand-name">iRescue</div>
+        <div class="brand-sub">아이폰 잠금 해제·복원</div>
+      </div>
+    </div>
+    <nav>
+      <button class="nav-item active" data-page="status">📱 <span>장치 상태</span></button>
+      <button class="nav-item" data-page="unlock">🔓 <span>잠금 해제<span class="nav-sub">암호·Face ID 분실</span></span></button>
+      <button class="nav-item" data-page="fmip">🔍 <span>나의 찾기 끄기</span></button>
+      <button class="nav-item" data-page="tools">🛠 <span>도구·기록</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="env-badge" class="env-badge">연결 중…</div>
+      <button id="mode-toggle" class="ghost-btn small">데모 모드로 보기</button>
+    </div>
+  </aside>
+
+  <!-- ===== 메인 ===== -->
+  <main id="main">
+    <!-- ---- 장치 상태 ---- -->
+    <section class="page active" id="page-status">
+      <h1>장치 상태</h1>
+      <p class="dim">iPhone을 USB 케이블로 연결하세요. 잠금 화면 기기는 페어링 없이도 모델/모드가 표시됩니다.</p>
+      <div class="row">
+        <button class="btn" id="btn-rescan">🔄 다시 검색</button>
+        <span id="scan-status" class="dim"></span>
+      </div>
+      <div id="hints"></div>
+      <div id="device-list" class="device-grid"></div>
+      <div id="no-device" class="empty hidden">
+        <div class="empty-icon">🔌</div>
+        <h2>연결된 iPhone이 없습니다</h2>
+        <ol class="checklist">
+          <li>정품 또는 인증된 USB 케이블로 <b>직접 연결</b>했나요? (허브 ❌)</li>
+          <li>Windows: <b>Apple Devices</b> 앱 또는 iTunes가 설치되어 있나요?</li>
+          <li>기기가 잠겨 있으면 “이 컴퓨터를 <b>신뢰</b>”할 수 없습니다 → 암호를 모를 때는 <b>잠금 해제</b> 탭의 복구 모드 안내를 따르세요.</li>
+          <li>Linux: <code>usbmuxd</code> 실행 중인지 확인하세요.</li>
+        </ol>
+        <button class="btn accent" id="btn-try-demo">🎮 기기 없이 데모 체험하기</button>
+      </div>
+    </section>
+
+    <!-- ---- 잠금 해제 ---- -->
+    <section class="page" id="page-unlock">
+      <h1>잠금 해제 <span class="h-sub">암호 분실 · “iPhone을 사용할 수 없음” · Face ID/Touch ID 인식 불가</span></h1>
+      <p class="dim">4uKey의 ‘화면 잠금 해제’와 같은 원리입니다: <b>복구 모드 → 최신 iOS로 공장 초기화 복원</b> (Apple 공식 절차와 동일).</p>
+
+      <div class="warn-box" id="erase-warn">
+        <b>⚠️ 시작 전 반드시 읽어주세요</b>
+        <ul id="erase-warn-list"></ul>
+        <label class="agree"><input type="checkbox" id="agree-erase"> 위 내용을 모두 이해했으며, <b>본인 소유 기기</b>임을 확인합니다.</label>
+      </div>
+
+      <!-- STEP 1 -->
+      <div class="step-card">
+        <div class="step-head"><span class="step-no">1</span> 복구 모드로 진입 <span class="dim" id="step1-status"></span></div>
+        <div class="row">
+          <select id="guide-device" class="select"></select>
+          <button class="btn" id="btn-guide">📖 내 기종 진입 방법 보기</button>
+          <button class="btn ghost" id="btn-sw-recovery" title="페어링된 정상 기기만 가능">⚡ 소프트웨어로 진입(정상 기기)</button>
+        </div>
+        <div id="recovery-guide" class="guide hidden"></div>
+        <div class="detect-strip" id="recovery-detect">
+          <span class="pulse"></span> 복구 모드 감지 대기 중… (버튼 조합으로 진입하면 자동으로 다음 단계가 열립니다)
+        </div>
+      </div>
+
+      <!-- STEP 2 -->
+      <div class="step-card" id="card-step2">
+        <div class="step-head"><span class="step-no">2</span> 최신 펌웨어(IPSW) 다운로드</div>
+        <div class="row">
+          <select id="firmware-list" class="select wide"></select>
+          <button class="btn" id="btn-load-fw">목록 새로고침</button>
+        </div>
+        <div class="row">
+          <button class="btn accent" id="btn-download">⬇️ 선택한 펌웨어 다운로드</button>
+          <span class="dim" id="fw-size"></span>
+        </div>
+        <div class="row">
+          <select id="local-ipsw" class="select wide"></select>
+          <button class="btn ghost" id="btn-refresh-local">저장된 파일 새로고침</button>
+        </div>
+        <div class="progress hidden" id="dl-progress"><div class="bar"></div><span class="pct"></span></div>
+      </div>
+
+      <!-- STEP 3 -->
+      <div class="step-card" id="card-step3">
+        <div class="step-head"><span class="step-no">3</span> 공장 초기화 복원 (잠금/Face ID 제거)</div>
+        <button class="btn danger" id="btn-restore">🧨 초기화 복원 시작 — 모든 데이터가 삭제됩니다</button>
+        <div class="progress hidden" id="rs-progress"><div class="bar"></div><span class="pct"></span></div>
+        <div class="console hidden" id="restore-log"></div>
+      </div>
+
+      <div id="unlock-done" class="done-box hidden"></div>
+    </section>
+
+    <!-- ---- 나의 찾기 ---- -->
+    <section class="page" id="page-fmip">
+      <h1>나의 찾기 끄기</h1>
+      <div class="banner" id="fmip-banner"></div>
+      <div id="fmip-paths"></div>
+    </section>
+
+    <!-- ---- 도구 ---- -->
+    <section class="page" id="page-tools">
+      <h1>도구 · 작업 기록</h1>
+      <div class="tool-grid">
+        <div class="tool-card">
+          <h3>복구 모드 종료</h3>
+          <p class="dim">복구 모드 화면에서 멈춘 iPhone을 정상 부팅합니다.</p>
+          <button class="btn" id="btn-exit-recovery">⏏ 복구 모드 종료</button>
+        </div>
+        <div class="tool-card">
+          <h3>장치 재시동</h3>
+          <p class="dim">페어링된 정상 모드 기기를 재시동합니다.</p>
+          <button class="btn" id="btn-reboot">🔁 재시동</button>
+        </div>
+        <div class="tool-card">
+          <h3>펌웨어 보관함</h3>
+          <p class="dim" id="ipsw-dir"></p>
+          <ul id="ipsw-storage" class="storage"></ul>
+        </div>
+        <div class="tool-card">
+          <h3>프로그램 정보 / 이용 고지</h3>
+          <p class="dim small" id="legal-text"></p>
+          <p class="dim small">엔진: <a href="https://github.com/doronz88/pymobiledevice3" target="_blank">pymobiledevice3</a> (오픈소스)</p>
+        </div>
+      </div>
+      <h2 class="mt">작업 기록</h2>
+      <table class="jobs-table" id="jobs-table">
+        <thead><tr><th>시간</th><th>작업</th><th>상태</th><th>진행</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+</div>
+
+<!-- 확인 모달 -->
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modal-cancel">취소</button>
+      <button class="btn danger" id="modal-ok">확인</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
