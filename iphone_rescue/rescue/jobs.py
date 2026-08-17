@@ -162,16 +162,22 @@ class JobManager:
 
     # -- IPSW 복원(초기화) ---------------------------------------------------
     def start_restore(self, ipsw_path: str, ecid: str | None = None) -> Job:
-        job = self._register(Job("restore", "iPhone 초기화 복원"))
-
         cmd = [sys.executable, "-m", "pymobiledevice3", "restore",
                "update", "--erase", "-i", ipsw_path]
         if ecid:
             cmd += ["--ecid", str(ecid)]
+        return self.start_command(
+            "restore", "iPhone 초기화 복원", cmd,
+            preamble="[안내] 장치가 복구 모드가 아니면 복구 모드로 들어올 때까지 대기합니다.")
+
+    # -- 일반 명령 실행 (fastboot 등) -------------------------------------------
+    def start_command(self, kind: str, title: str, cmd: list, preamble: str = "") -> Job:
+        job = self._register(Job(kind, title))
 
         def worker():
             job.log("$ " + " ".join(cmd))
-            job.log("[안내] 장치가 복구 모드가 아니면 복구 모드로 들어올 때까지 대기합니다.")
+            if preamble:
+                job.log(preamble)
             try:
                 job._proc = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -192,12 +198,12 @@ class JobManager:
                 rc = job._proc.wait()
                 if rc == 0:
                     job.pct = 100.0
-                    job.stage = "복원 완료"
-                    self._finish(job, "done", "초기화 완료! iPhone이 재시동하면 초기 설정 화면이 나타납니다.")
+                    job.stage = "완료"
+                    self._finish(job, "done", f"'{job.title}' 완료 — 기기가 재시동하면 초기 설정 화면이 나타납니다.")
                 else:
-                    self._finish(job, "error", f"복원 프로세스가 코드 {rc}로 종료했습니다. 로그를 확인하세요.")
+                    self._finish(job, "error", f"프로세스가 코드 {rc}로 종료했습니다. 로그를 확인하세요.")
             except Exception as e:
-                self._finish(job, "error", f"복원 중 오류: {e}")
+                self._finish(job, "error", f"실행 중 오류: {e}")
                 job.log(f"[오류] {e}")
 
         threading.Thread(target=worker, daemon=True).start()

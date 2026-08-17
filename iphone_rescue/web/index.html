@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>iRescue — 아이폰 잠금 해제 / 복원 도구</title>
+<title>iRescue — 폰 잠금 해제 / 복원 도구 (iPhone·Android)</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -15,13 +15,13 @@
       <img src="/logo.png" alt="logo">
       <div>
         <div class="brand-name">iRescue</div>
-        <div class="brand-sub">아이폰 잠금 해제·복원</div>
+        <div class="brand-sub">iPhone·Android 잠금 해제</div>
       </div>
     </div>
     <nav>
       <button class="nav-item active" data-page="status">📱 <span>장치 상태</span></button>
-      <button class="nav-item" data-page="unlock">🔓 <span>잠금 해제<span class="nav-sub">암호·Face ID 분실</span></span></button>
-      <button class="nav-item" data-page="fmip">🔍 <span>나의 찾기 끄기</span></button>
+      <button class="nav-item" data-page="unlock">🔓 <span>잠금 해제<span class="nav-sub">암호·Face ID·지문 분실</span></span></button>
+      <button class="nav-item" data-page="fmip">🔍 <span>계정 잠금 해제<span class="nav-sub">나의 찾기 · FRP</span></span></button>
       <button class="nav-item" data-page="tools">🛠 <span>도구·기록</span></button>
     </nav>
     <div class="sidebar-foot">
@@ -35,7 +35,7 @@
     <!-- ---- 장치 상태 ---- -->
     <section class="page active" id="page-status">
       <h1>장치 상태</h1>
-      <p class="dim">iPhone을 USB 케이블로 연결하세요. 잠금 화면 기기는 페어링 없이도 모델/모드가 표시됩니다.</p>
+      <p class="dim">iPhone 또는 Android 폰을 USB 케이블로 연결하세요. 플랫폼에 맞게 자동 인식됩니다.</p>
       <div class="row">
         <button class="btn" id="btn-rescan">🔄 다시 검색</button>
         <span id="scan-status" class="dim"></span>
@@ -44,12 +44,12 @@
       <div id="device-list" class="device-grid"></div>
       <div id="no-device" class="empty hidden">
         <div class="empty-icon">🔌</div>
-        <h2>연결된 iPhone이 없습니다</h2>
+        <h2>연결된 폰이 없습니다</h2>
         <ol class="checklist">
           <li>정품 또는 인증된 USB 케이블로 <b>직접 연결</b>했나요? (허브 ❌)</li>
-          <li>Windows: <b>Apple Devices</b> 앱 또는 iTunes가 설치되어 있나요?</li>
-          <li>기기가 잠겨 있으면 “이 컴퓨터를 <b>신뢰</b>”할 수 없습니다 → 암호를 모를 때는 <b>잠금 해제</b> 탭의 복구 모드 안내를 따르세요.</li>
-          <li>Linux: <code>usbmuxd</code> 실행 중인지 확인하세요.</li>
+          <li><b>iPhone</b> — Windows: Apple Devices 앱/iTunes 설치 / 잠긴 기기는 '신뢰' 불가 → 잠금 해제 탭의 복구 모드 안내</li>
+          <li><b>Android</b> — 개발자 옵션 > <b>USB 디버깅</b> 켜기 / 잠긴 기기는 버튼 조합 복구 모드 사용</li>
+          <li>Linux: <code>usbmuxd</code>(iPhone) 실행 확인 / <code>adb</code> 설치 확인</li>
         </ol>
         <button class="btn accent" id="btn-try-demo">🎮 기기 없이 데모 체험하기</button>
       </div>
@@ -57,61 +57,94 @@
 
     <!-- ---- 잠금 해제 ---- -->
     <section class="page" id="page-unlock">
-      <h1>잠금 해제 <span class="h-sub">암호 분실 · “iPhone을 사용할 수 없음” · Face ID/Touch ID 인식 불가</span></h1>
-      <p class="dim">4uKey의 ‘화면 잠금 해제’와 같은 원리입니다: <b>복구 모드 → 최신 iOS로 공장 초기화 복원</b> (Apple 공식 절차와 동일).</p>
-
-      <div class="warn-box" id="erase-warn">
-        <b>⚠️ 시작 전 반드시 읽어주세요</b>
-        <ul id="erase-warn-list"></ul>
-        <label class="agree"><input type="checkbox" id="agree-erase"> 위 내용을 모두 이해했으며, <b>본인 소유 기기</b>임을 확인합니다.</label>
+      <h1>잠금 해제 <span class="h-sub">화면 암호 분실 · 생체인증 불가 · "사용할 수 없음" 화면</span></h1>
+      <div class="seg" id="unlock-seg">
+        <button class="seg-btn active" data-plat="ios"> iPhone</button>
+        <button class="seg-btn" data-plat="android">🤖 Android</button>
       </div>
 
-      <!-- STEP 1 -->
-      <div class="step-card">
-        <div class="step-head"><span class="step-no">1</span> 복구 모드로 진입 <span class="dim" id="step1-status"></span></div>
-        <div class="row">
-          <select id="guide-device" class="select"></select>
-          <button class="btn" id="btn-guide">📖 내 기종 진입 방법 보기</button>
-          <button class="btn ghost" id="btn-sw-recovery" title="페어링된 정상 기기만 가능">⚡ 소프트웨어로 진입(정상 기기)</button>
+      <!-- ======= iPhone 마법사 ======= -->
+      <div id="unlock-ios">
+        <p class="dim">복구 모드 → 최신 iOS로 공장 초기화 복원 (Apple 공식 절차와 동일).</p>
+        <div class="warn-box">
+          <b>⚠️ 시작 전 반드시 읽어주세요</b>
+          <ul id="erase-warn-list"></ul>
+          <label class="agree"><input type="checkbox" id="agree-erase"> 위 내용을 모두 이해했으며, <b>본인 소유 기기</b>임을 확인합니다.</label>
         </div>
-        <div id="recovery-guide" class="guide hidden"></div>
-        <div class="detect-strip" id="recovery-detect">
-          <span class="pulse"></span> 복구 모드 감지 대기 중… (버튼 조합으로 진입하면 자동으로 다음 단계가 열립니다)
+        <div class="step-card">
+          <div class="step-head"><span class="step-no">1</span> 복구 모드로 진입 <span class="dim" id="step1-status"></span></div>
+          <div class="row">
+            <select id="guide-device" class="select"></select>
+            <button class="btn" id="btn-guide">📖 내 기종 진입 방법 보기</button>
+            <button class="btn ghost" id="btn-sw-recovery" title="페어링된 정상 기기만 가능">⚡ 소프트웨어로 진입(정상 기기)</button>
+          </div>
+          <div id="recovery-guide" class="guide hidden"></div>
+          <div class="detect-strip" id="recovery-detect">
+            <span class="pulse"></span> 복구 모드 감지 대기 중… (버튼 조합으로 진입하면 자동으로 다음 단계가 열립니다)
+          </div>
         </div>
+        <div class="step-card" id="card-step2">
+          <div class="step-head"><span class="step-no">2</span> 최신 펌웨어(IPSW) 다운로드</div>
+          <div class="row">
+            <select id="firmware-list" class="select wide"></select>
+            <button class="btn" id="btn-load-fw">목록 새로고침</button>
+          </div>
+          <div class="row">
+            <button class="btn accent" id="btn-download">⬇️ 선택한 펌웨어 다운로드</button>
+            <span class="dim" id="fw-size"></span>
+          </div>
+          <div class="row">
+            <select id="local-ipsw" class="select wide"></select>
+            <button class="btn ghost" id="btn-refresh-local">저장된 파일 새로고침</button>
+          </div>
+          <div class="progress hidden" id="dl-progress"><div class="bar"></div><span class="pct"></span></div>
+        </div>
+        <div class="step-card" id="card-step3">
+          <div class="step-head"><span class="step-no">3</span> 공장 초기화 복원 (잠금/Face ID 제거)</div>
+          <button class="btn danger" id="btn-restore">🧨 초기화 복원 시작 — 모든 데이터가 삭제됩니다</button>
+          <div class="progress hidden" id="rs-progress"><div class="bar"></div><span class="pct"></span></div>
+          <div class="console hidden" id="restore-log"></div>
+        </div>
+        <div id="unlock-done" class="done-box hidden"></div>
       </div>
 
-      <!-- STEP 2 -->
-      <div class="step-card" id="card-step2">
-        <div class="step-head"><span class="step-no">2</span> 최신 펌웨어(IPSW) 다운로드</div>
-        <div class="row">
-          <select id="firmware-list" class="select wide"></select>
-          <button class="btn" id="btn-load-fw">목록 새로고침</button>
+      <!-- ======= Android 마법사 ======= -->
+      <div id="unlock-android" class="hidden">
+        <p class="dim">Android는 펌웨어 다운로드 없이 <b>복구(Recovery) 모드의 '초기화(Factory reset)' 또는 Fastboot 초기화</b>로 화면 잠금을 제거합니다.</p>
+        <div class="warn-box">
+          <b>⚠️ 시작 전 반드시 읽어주세요</b>
+          <ul id="erase-warn-list-a"></ul>
+          <label class="agree"><input type="checkbox" id="agree-erase-a"> 위 내용을 모두 이해했으며, <b>본인 소유 기기</b>임을 확인합니다.</label>
         </div>
-        <div class="row">
-          <button class="btn accent" id="btn-download">⬇️ 선택한 펌웨어 다운로드</button>
-          <span class="dim" id="fw-size"></span>
+        <div class="step-card">
+          <div class="step-head"><span class="step-no">1</span> 복구 모드로 진입 <span class="dim" id="astep1-status"></span></div>
+          <div class="row">
+            <select id="aguide-device" class="select"></select>
+            <button class="btn" id="btn-aguide">📖 내 기종 진입 방법 보기</button>
+            <button class="btn ghost" id="btn-a-recovery">⚡ 복구 모드로 재부팅 (디버깅 허용 기기)</button>
+          </div>
+          <div id="recovery-guide-a" class="guide hidden"></div>
+          <div class="detect-strip" id="android-detect">
+            <span class="pulse"></span> Android 기기 감지 대기 중… (복구/Fastboot 모드로 들어가면 다음 단계가 열립니다)
+          </div>
         </div>
-        <div class="row">
-          <select id="local-ipsw" class="select wide"></select>
-          <button class="btn ghost" id="btn-refresh-local">저장된 파일 새로고침</button>
+        <div class="step-card" id="acard-step2">
+          <div class="step-head"><span class="step-no">2</span> 초기화 실행</div>
+          <div id="android-action-box"></div>
+          <div class="progress hidden" id="aw-progress"><div class="bar"></div><span class="pct"></span></div>
+          <div class="console hidden" id="aw-log"></div>
         </div>
-        <div class="progress hidden" id="dl-progress"><div class="bar"></div><span class="pct"></span></div>
+        <div id="unlock-done-a" class="done-box hidden"></div>
       </div>
-
-      <!-- STEP 3 -->
-      <div class="step-card" id="card-step3">
-        <div class="step-head"><span class="step-no">3</span> 공장 초기화 복원 (잠금/Face ID 제거)</div>
-        <button class="btn danger" id="btn-restore">🧨 초기화 복원 시작 — 모든 데이터가 삭제됩니다</button>
-        <div class="progress hidden" id="rs-progress"><div class="bar"></div><span class="pct"></span></div>
-        <div class="console hidden" id="restore-log"></div>
-      </div>
-
-      <div id="unlock-done" class="done-box hidden"></div>
     </section>
 
-    <!-- ---- 나의 찾기 ---- -->
+    <!-- ---- 계정 잠금 해제 (나의 찾기 / FRP) ---- -->
     <section class="page" id="page-fmip">
-      <h1>나의 찾기 끄기</h1>
+      <h1>계정 잠금 해제</h1>
+      <div class="seg" id="fmip-seg">
+        <button class="seg-btn active" data-plat="ios"> 나의 찾기 (iPhone)</button>
+        <button class="seg-btn" data-plat="android">🤖 FRP 구글 계정 잠금 (Android)</button>
+      </div>
       <div class="banner" id="fmip-banner"></div>
       <div id="fmip-paths"></div>
     </section>
@@ -121,24 +154,29 @@
       <h1>도구 · 작업 기록</h1>
       <div class="tool-grid">
         <div class="tool-card">
-          <h3>복구 모드 종료</h3>
+          <h3>복구 모드 종료 (iPhone)</h3>
           <p class="dim">복구 모드 화면에서 멈춘 iPhone을 정상 부팅합니다.</p>
           <button class="btn" id="btn-exit-recovery">⏏ 복구 모드 종료</button>
         </div>
         <div class="tool-card">
           <h3>장치 재시동</h3>
-          <p class="dim">페어링된 정상 모드 기기를 재시동합니다.</p>
+          <p class="dim">페어링/승인된 정상 모드 기기를 재시동합니다.</p>
           <button class="btn" id="btn-reboot">🔁 재시동</button>
         </div>
         <div class="tool-card">
-          <h3>펌웨어 보관함</h3>
+          <h3>Android 도구 상태 (platform-tools)</h3>
+          <p class="dim small" id="tools-status">확인 중…</p>
+          <button class="btn" id="btn-tools-refresh">🔄 다시 확인</button>
+        </div>
+        <div class="tool-card">
+          <h3>펌웨어 보관함 (IPSW)</h3>
           <p class="dim" id="ipsw-dir"></p>
           <ul id="ipsw-storage" class="storage"></ul>
         </div>
         <div class="tool-card">
           <h3>프로그램 정보 / 이용 고지</h3>
           <p class="dim small" id="legal-text"></p>
-          <p class="dim small">엔진: <a href="https://github.com/doronz88/pymobiledevice3" target="_blank">pymobiledevice3</a> (오픈소스)</p>
+          <p class="dim small">엔진: <a href="https://github.com/doronz88/pymobiledevice3" target="_blank">pymobiledevice3</a> · Android: 공식 <b>platform-tools</b>(adb/fastboot)</p>
         </div>
       </div>
       <h2 class="mt">작업 기록</h2>

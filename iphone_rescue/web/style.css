@@ -155,6 +155,13 @@ h2{font-size:18px}
 .jobs-table th,.jobs-table td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left}
 .jobs-table th{color:var(--dim);font-weight:600}
 
+/* ---------- 세그먼트 탭 ---------- */
+.seg{display:inline-flex;background:#0a0f1d;border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin:10px 0 16px}
+.seg-btn{border:0;background:transparent;color:var(--dim);font-size:14px;font-weight:700;padding:9px 20px;border-radius:9px;cursor:pointer}
+.seg-btn.active{background:linear-gradient(90deg,#0ea5e9,#4f46e5);color:#fff}
+.badge.android{background:#1a3a1f;color:#86efac}
+.badge.ios{background:#1e2a4a;color:#93c5fd}
+
 /* ---------- 모달/토스트 ---------- */
 .modal{position:fixed;inset:0;background:rgba(3,7,17,.72);display:flex;align-items:center;justify-content:center;z-index:50}
 .modal-box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:520px;width:92%}

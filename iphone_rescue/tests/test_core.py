@@ -174,7 +174,8 @@ class TestServer(unittest.TestCase):
         _, env = _get(self.port, "/api/env")
         self.assertEqual(env["mode"], "demo")
         _, scan = _get(self.port, "/api/scan")
-        self.assertEqual(len(scan["devices"]), 1)
+        plats = {d["platform"] for d in scan["devices"]}
+        self.assertEqual(plats, {"ios", "android"})
 
     def test_guides(self):
         _, fmip = _get(self.port, "/api/guides/fmip")
@@ -190,7 +191,8 @@ class TestServer(unittest.TestCase):
     def test_recovery_and_restore_flow(self):
         _post(self.port, "/api/recovery/enter", {})
         _, scan = _get(self.port, "/api/scan")
-        self.assertEqual(scan["devices"][0]["mode"], "recovery")
+        ios_devs = [d for d in scan["devices"] if d["platform"] == "ios"]
+        self.assertEqual(ios_devs[0]["mode"], "recovery")
 
         _, r = _post(self.port, "/api/restore/start",
                      {"ipsw_path": "/demo/demo.ipsw", "confirm_erase": True})
@@ -208,6 +210,185 @@ class TestServer(unittest.TestCase):
     def test_unknown_route_404(self):
         code, _ = _get(self.port, "/api/nope")
         self.assertEqual(code, 404)
+
+
+# ==========================================================================
+# 안드로이드
+# ==========================================================================
+from rescue import android_guides                            # noqa: E402
+from rescue.android_backend import (                         # noqa: E402
+    BackendError as AndroidBackendError,
+    DemoAndroidBackend,
+    model_from_props,
+    parse_adb_devices,
+    parse_fastboot_devices,
+    parse_getprop,
+)
+
+ADB_SAMPLE = """List of devices attached
+emulator-5554\tdevice
+RF8M1234AB\tunauthorized
+00xx11\toffline
+SIDELoadX\t sideload
+
+"""
+GETPROP_SAMPLE = """[ro.product.brand]: [samsung]
+[ro.product.model]: [SM-S916N]
+[ro.build.version.release]: [14]
+[ro.build.version.sdk]: [34]
+[ro.build.display.id]: [UP1A.231005.007.S916NKSU3CWK7]
+[init.svc.adbd]: [running]
+"""
+
+
+class TestAndroidGuides(unittest.TestCase):
+    def test_brand_from_model(self):
+        self.assertEqual(android_guides.brand_key_from_model("SM-S916N", "samsung"), "samsung_new")
+        self.assertEqual(android_guides.brand_key_from_model("Pixel 8", "google"), "google")
+        self.assertEqual(android_guides.brand_key_from_model("LM-V500N", "lge"), "lg")
+        self.assertEqual(android_guides.brand_key_from_model("Redmi Note 12", "Xiaomi"), "xiaomi")
+        self.assertEqual(android_guides.brand_key_from_model("moto g84", "motorola"), "other")
+
+    def test_recovery_guide_has_wipe_steps(self):
+        g = android_guides.recovery_guide_for("samsung_new")
+        self.assertTrue(g["wipe_steps"])
+        self.assertEqual(len(g["others"]), 1)  # 삼성 구형 가이드 함께 제공
+        self.assertIn("Wipe data", " ".join(g["wipe_steps"]))
+
+    def test_frp_paths_have_links(self):
+        text = json.dumps(android_guides.FRP_PATHS, ensure_ascii=False)
+        for needle in ("accounts.google.com/signin/recovery", "samsung.com", "이전 소유자"):
+            self.assertIn(needle, text)
+        self.assertIn("우회", android_guides.FRP_BANNER)
+
+
+class TestAndroidParsing(unittest.TestCase):
+    def test_parse_adb_devices(self):
+        devs = parse_adb_devices(ADB_SAMPLE)
+        states = {d["serial"]: d["state"] for d in devs}
+        self.assertEqual(states["emulator-5554"], "device")
+        self.assertEqual(states["RF8M1234AB"], "unauthorized")
+        self.assertEqual(states["SIDELoadX"], "sideload")
+
+    def test_parse_getprop(self):
+        props = parse_getprop(GETPROP_SAMPLE)
+        self.assertEqual(props["ro.product.model"], "SM-S916N")
+        m = model_from_props(props)
+        self.assertEqual(m["android"], "14")
+        self.assertEqual(m["guide_key"], "samsung_new")
+
+    def test_parse_fastboot_devices(self):
+        out = parse_fastboot_devices("RF8M1234AB\tfastboot\n")
+        self.assertEqual(out[0]["serial"], "RF8M1234AB")
+        self.assertEqual(parse_fastboot_devices(""), [])
+
+
+class TestDemoAndroid(unittest.TestCase):
+    def setUp(self):
+        self.be = DemoAndroidBackend(JobManager())
+
+    def test_initial_unauthorized(self):
+        dev = self.be.scan()["devices"][0]
+        self.assertEqual(dev["platform"], "android")
+        self.assertEqual(dev["mode"], "unauthorized")
+
+    def test_reboot_blocked_when_unauthorized(self):
+        with self.assertRaises(AndroidBackendError):
+            self.be.reboot("RF8M12345DEMO", "recovery")
+
+    def test_full_demo_cycle(self):
+        st = self.be.demo_set(adb_authorized=True, mode="adb")
+        self.assertTrue(st["adb_authorized"])
+        dev = self.be.scan()["devices"][0]
+        self.assertEqual(dev["mode"], "adb")
+        self.assertEqual(dev["model"], "SM-S916N")
+        self.assertEqual(dev["android"], "14")
+
+        self.be.reboot(dev["serial"], "bootloader")
+        dev = self.be.scan()["devices"][0]
+        self.assertEqual(dev["mode"], "fastboot")
+        self.assertTrue(dev["can_wipe"])
+
+        job_id = self.be.wipe_fastboot(dev["serial"])
+        job = self.be.jobs.get(job_id)
+        deadline = time.time() + 20
+        while time.time() < deadline and job.status == "running":
+            time.sleep(0.2)
+        self.assertEqual(job.status, "done")
+        self.assertTrue(any("userdata" in line for line in job.logs))
+
+        dev = self.be.scan()["devices"][0]
+        self.assertEqual(dev["mode"], "adb")
+        self.assertTrue(dev["frp_simulated_on"])  # FRP는 초기화로 사라지지 않음 표시
+
+    def test_wipe_requires_fastboot(self):
+        self.be.demo_set(mode="adb", adb_authorized=True)
+        with self.assertRaises(AndroidBackendError):
+            self.be.wipe_fastboot("RF8M12345DEMO")
+
+
+class TestServerAndroid(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = create_server("127.0.0.1", 0, mode="demo")
+        cls.port = cls.httpd.server_address[1]
+        import threading
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def _android(self):
+        _, scan = _get(self.port, "/api/scan")
+        return [d for d in scan["devices"] if d["platform"] == "android"][0]
+
+    def test_android_guides_endpoints(self):
+        _, frp = _get(self.port, "/api/guides/frp")
+        self.assertEqual(len(frp["paths"]), 4)
+        _, rec = _get(self.port, "/api/guides/android/recovery?brand=google")
+        self.assertIn("Pixel", rec["title"])
+        self.assertTrue(rec["wipe_steps"])
+        _, brands = _get(self.port, "/api/guides/android/brands")
+        self.assertTrue(any(b["key"] == "samsung_new" for b in brands["brands"]))
+
+    def test_android_tools_demo(self):
+        _, t = _get(self.port, "/api/android/tools")
+        self.assertTrue(t["adb"])
+        self.assertTrue(t["fastboot"])
+
+    def test_wipe_requires_confirm(self):
+        code, res = _post(self.port, "/api/android/wipe", {"serial": "x"})
+        self.assertEqual(code, 400)
+        self.assertIn("확인", res["error"])
+
+    def test_demo_android_cycle_over_http(self):
+        # 승인 → fastboot 재부팅 → 초기화까지 HTTP로 전체 흐름
+        _post(self.port, "/api/demo/set", {"platform": "android", "adb_authorized": True, "mode": "adb"})
+        dev = self._android()
+        self.assertEqual(dev["mode"], "adb")
+
+        _, r = _post(self.port, "/api/android/reboot", {"serial": dev["serial"], "target": "bootloader"})
+        self.assertTrue(r["ok"])
+        dev = self._android()
+        self.assertEqual(dev["mode"], "fastboot")
+
+        _, r = _post(self.port, "/api/android/wipe", {"serial": dev["serial"], "confirm_erase": True})
+        job_id = r["job_id"]
+        deadline = time.time() + 20
+        status = "running"
+        while time.time() < deadline:
+            _, job = _get(self.port, f"/api/job/{job_id}")
+            status = job["status"]
+            if status != "running":
+                break
+            time.sleep(0.3)
+        self.assertEqual(status, "done")
+        dev = self._android()
+        self.assertTrue(dev.get("frp_simulated_on"))
+
+        _post(self.port, "/api/demo/reset", {"platform": "android"})
+        self.assertEqual(self._android()["mode"], "unauthorized")
 
 
 if __name__ == "__main__":
